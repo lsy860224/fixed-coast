@@ -1,0 +1,24 @@
+# deps / build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# env & secrets — 개인 금융 데이터·서명키는 절대 커밋 금지
+.env
+.env.*
+*.jks
+*.keystore
+# 공개 디버그 키(dev 앱 전용)만 예외로 커밋한다
+!android/app/debug.keystore
+keystore.properties
+backup-*.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# screenshots
+screenshots/

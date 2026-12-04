@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- dev 빌드는 런처에서 구분되도록 이름을 바꾼다 -->
+    <string name="app_name">고정비 dev</string>
+    <string name="title_activity_main">고정비 dev</string>
+</resources>
