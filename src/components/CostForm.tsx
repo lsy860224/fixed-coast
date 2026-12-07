@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { canonicalPaymentMethod, paymentMethodKey } from '../domain/paymentMethod';
 import { CATEGORIES, CATEGORY_LABEL, CYCLE_LABEL, type Cycle, type FixedCost, type FixedCostInput } from '../domain/types';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -8,12 +9,14 @@ const nf = new Intl.NumberFormat('ko-KR');
 
 interface Props {
   initial?: FixedCost;
+  /** 이미 쓰고 있는 결제수단 (많이 쓴 순) — 입력 칩으로 보여준다 */
+  paymentMethods: string[];
   onSubmit: (input: FixedCostInput) => void;
   onCancel: () => void;
   onDelete?: () => void;
 }
 
-export function CostForm({ initial, onSubmit, onCancel, onDelete }: Props) {
+export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete }: Props) {
   const [name, setName] = useState(initial?.name ?? '');
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '');
   const [cycle, setCycle] = useState<Cycle>(initial?.cycle ?? 'monthly');
@@ -44,7 +47,7 @@ export function CostForm({ initial, onSubmit, onCancel, onDelete }: Props) {
       billingDay,
       billingMonth: cycle === 'yearly' ? billingMonth : undefined,
       category,
-      paymentMethod: paymentMethod.trim() || undefined,
+      paymentMethod: canonicalPaymentMethod(paymentMethod, paymentMethods),
       memo: memo.trim() || undefined,
       active,
     });
@@ -144,10 +147,33 @@ export function CostForm({ initial, onSubmit, onCancel, onDelete }: Props) {
         </div>
       </fieldset>
 
-      <label className="field">
-        <span>결제 수단 (선택)</span>
-        <input value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} placeholder="예: 신한카드, 국민 자동이체" />
-      </label>
+      <div className="field">
+        <label htmlFor="payment-method">결제수단 (선택)</label>
+        <input
+          id="payment-method"
+          value={paymentMethod}
+          onChange={(e) => setPaymentMethod(e.target.value)}
+          placeholder="예: 신한카드, 국민 자동이체"
+        />
+        {paymentMethods.length > 0 && (
+          <div className="chips" aria-label="자주 쓰는 결제수단">
+            {paymentMethods.map((pm) => {
+              const on = paymentMethodKey(pm) === paymentMethodKey(paymentMethod);
+              return (
+                <button
+                  key={pm}
+                  type="button"
+                  className={`chip small${on ? ' on' : ''}`}
+                  aria-pressed={on}
+                  onClick={() => setPaymentMethod(on ? '' : pm)}
+                >
+                  {pm}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <label className="field">
         <span>메모 (선택)</span>

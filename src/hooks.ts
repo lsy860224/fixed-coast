@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { todayIso, type IsoDate } from './domain/calc';
 import type { FixedCost, FixedCostInput } from './domain/types';
-import { createCost, loadData, saveData } from './storage/repository';
+import { createCost, loadData, loadPref, savePref, saveData } from './storage/repository';
 
 /** 고정비 목록 상태 + 기기 저장 동기화 */
 export function useCosts() {
@@ -87,4 +87,23 @@ export function useIsWide(): boolean {
     return () => mq.removeEventListener('change', on);
   }, []);
   return wide;
+}
+
+/** 앱을 다시 열어도 유지되는 화면 설정. allowed는 모듈 상수로 넘길 것. */
+export function usePreference<T extends string>(name: string, initial: T, allowed: readonly T[]): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(initial);
+  const allowedRef = useRef(allowed);
+  useEffect(() => {
+    void loadPref(name).then((v) => {
+      if (v && allowedRef.current.includes(v as T)) setValue(v as T);
+    });
+  }, [name]);
+  const set = useCallback(
+    (v: T) => {
+      setValue(v);
+      void savePref(name, v);
+    },
+    [name],
+  );
+  return [value, set];
 }

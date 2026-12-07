@@ -30,6 +30,9 @@ UI를 바꾸면 커밋 전에 스크린샷(커버 416×658, 메인 1088×822)을
 - `src/storage/` — 저장 형식은 `StoredData.version`으로 관리한다. 필드를 바꾸면 version을 올리고
   `migrate.ts`에 이전 버전 변환을 추가한다. **기존 사용자 데이터가 깨지면 안 된다** (앱 재설치 = 데이터 손실).
 - 금액은 원 단위 정수. 표시는 `formatKrw`.
+- 결제수단은 자유 입력 문자열이다. 묶을 때는 `paymentMethodKey`(공백·대소문자 무시)로 비교하고,
+  저장할 때 `canonicalPaymentMethod`로 기존 표기에 맞춘다 (`src/domain/paymentMethod.ts`).
+- 화면 설정(목록 정렬, 비중 탭)은 `usePreference`로 저장한다. 데이터 스키마(`StoredData`)와 별개.
 - 레이아웃 브레이크포인트는 600px 하나 (`styles/app.css`와 `hooks.ts`의 `WIDE_QUERY`를 함께 바꿀 것).
   접기/펴기 때 Activity가 재생성되지 않도록 매니페스트 `configChanges`가 설정돼 있다 → 상태는 유지되고 CSS만 바뀐다.
 - 화면 가장자리는 `env(safe-area-inset-*)`를 쓴다 (Capacitor SystemBars가 edge-to-edge 처리).

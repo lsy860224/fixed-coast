@@ -36,3 +36,15 @@ export function exportJson(data: StoredData): string {
 export function importJson(text: string): StoredData {
   return migrate(JSON.parse(text));
 }
+
+/** 화면 설정(정렬·탭 등). 데이터 스키마와 분리해 버전 관리 대상이 아니다. */
+const PREF_PREFIX = 'fixed-coast/pref/';
+
+export async function loadPref(name: string): Promise<string | null> {
+  const { value } = await Preferences.get({ key: PREF_PREFIX + name });
+  return value;
+}
+
+export async function savePref(name: string, value: string): Promise<void> {
+  await Preferences.set({ key: PREF_PREFIX + name, value });
+}

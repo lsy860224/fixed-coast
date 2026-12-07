@@ -10,10 +10,11 @@ const sample = {
   costs: [
     { id: '1', name: '월세', amount: 650000, cycle: 'monthly', billingDay: 25, category: 'housing', paymentMethod: '자동이체', active: true },
     { id: '2', name: '관리비', amount: 180000, cycle: 'monthly', billingDay: 10, category: 'housing', active: true },
-    { id: '3', name: '휴대폰 요금', amount: 69000, cycle: 'monthly', billingDay: 5, category: 'telecom', paymentMethod: '카드', active: true },
-    { id: '4', name: 'OTT 구독', amount: 17000, cycle: 'monthly', billingDay: 7, category: 'subscription', active: true },
-    { id: '5', name: '자동차보험', amount: 1200000, cycle: 'yearly', billingMonth: 3, billingDay: 15, category: 'insurance', active: true },
-    { id: '6', name: '해지한 구독', amount: 14900, cycle: 'monthly', billingDay: 2, category: 'subscription', active: false },
+    { id: '3', name: '휴대폰 요금', amount: 69000, cycle: 'monthly', billingDay: 5, category: 'telecom', paymentMethod: 'A카드', active: true },
+    { id: '4', name: 'OTT 구독', amount: 17000, cycle: 'monthly', billingDay: 7, category: 'subscription', paymentMethod: 'A카드', active: true },
+    { id: '5', name: '자동차보험', amount: 1200000, cycle: 'yearly', billingMonth: 3, billingDay: 15, category: 'insurance', paymentMethod: 'B카드', active: true },
+    { id: '6', name: '음악 구독', amount: 11990, cycle: 'monthly', billingDay: 18, category: 'subscription', paymentMethod: 'A 카드', active: true },
+    { id: '7', name: '해지한 구독', amount: 14900, cycle: 'monthly', billingDay: 2, category: 'subscription', paymentMethod: 'B카드', active: false },
   ].map((c) => ({ ...c, createdAt: '', updatedAt: '' })),
 };
 
@@ -39,6 +40,19 @@ const VIEWPORTS = {
   await shoot('cover-form', VIEWPORTS.cover, { action: (p) => p.click('.fab') });
   await shoot('main-list', VIEWPORTS.main);
   await shoot('main-edit-dark', VIEWPORTS.main, { dark: true, action: (p) => p.click('text=월세') });
+  // 결제수단별 보기
+  const byMethod = async (p) => {
+    await p.click('.list-toolbar >> text=결제수단별');
+    await p.click('.card-head >> text=결제수단');
+  };
+  await shoot('cover-method', VIEWPORTS.cover, { action: byMethod });
+  await shoot('main-method', VIEWPORTS.main, { action: byMethod });
+  await shoot('cover-form-chips', VIEWPORTS.cover, {
+    action: async (p) => {
+      await p.click('.fab');
+      await p.locator('#payment-method').scrollIntoViewIfNeeded();
+    },
+  });
   await browser.close();
   console.log(`saved to ${out}/`);
 })();
