@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  daysBetween,
-  formatDday,
-  formatKrw,
-  monthlyEquivalent,
-  nextPaymentDate,
-  occurrencesInMonth,
-  remainingOccurrencesInMonth,
-  summarize,
-} from './calc';
+import { addDays, chargesBetween, daysBetween, formatDday, formatKrw, monthlyEquivalent, nextPaymentDate } from './calc';
 import type { FixedCost } from './types';
 
 const base: FixedCost = {
@@ -64,36 +55,27 @@ describe('nextPaymentDate', () => {
   });
 });
 
-describe('occurrences', () => {
-  it('counts weekday hits in a month', () => {
-    expect(occurrencesInMonth(cost({ cycle: 'weekly', billingDay: 5 }), 2026, 12)).toBe(4);
-    expect(occurrencesInMonth(cost({ cycle: 'weekly', billingDay: 2 }), 2026, 12)).toBe(5);
+describe('chargesBetween', () => {
+  it('lists every charge in range', () => {
+    expect(chargesBetween(cost({ billingDay: 31 }), '2027-01-01', '2027-04-30')).toEqual([
+      '2027-01-31',
+      '2027-02-28',
+      '2027-03-31',
+      '2027-04-30',
+    ]);
+    expect(chargesBetween(cost({ cycle: 'weekly', billingDay: 5 }), TODAY, '2026-12-31')).toEqual([
+      '2026-12-04',
+      '2026-12-11',
+      '2026-12-18',
+      '2026-12-25',
+    ]);
+    expect(chargesBetween(cost({ cycle: 'yearly', billingMonth: 3, billingDay: 15 }), TODAY, '2027-12-31')).toEqual([
+      '2027-03-15',
+    ]);
   });
 
-  it('counts remaining hits from today', () => {
-    expect(remainingOccurrencesInMonth(cost({ cycle: 'weekly', billingDay: 5 }), '2026-12-12')).toBe(2);
-    expect(remainingOccurrencesInMonth(cost({ billingDay: 3 }), TODAY)).toBe(0);
-    expect(remainingOccurrencesInMonth(cost({ billingDay: 31 }), '2027-02-28')).toBe(1);
-  });
-});
-
-describe('summarize', () => {
-  it('totals active costs only', () => {
-    const s = summarize(
-      [
-        cost({ id: 'rent', amount: 500_000, billingDay: 25, category: 'housing' }),
-        cost({ id: 'ott', amount: 17_000, billingDay: 1, category: 'subscription' }),
-        cost({ id: 'car', amount: 1_200_000, cycle: 'yearly', billingMonth: 12, billingDay: 20, category: 'insurance' }),
-        cost({ id: 'off', amount: 99_999, active: false }),
-      ],
-      TODAY,
-    );
-    expect(s.monthlyEquivalent).toBe(617_000);
-    expect(s.yearly).toBe(7_404_000);
-    expect(s.dueThisMonth).toBe(1_717_000);
-    expect(s.remainingThisMonth).toBe(1_700_000);
-    expect(s.activeCount).toBe(3);
-    expect(s.byCategory).toEqual({ housing: 500_000, subscription: 17_000, insurance: 100_000 });
+  it('is empty for an empty range', () => {
+    expect(chargesBetween(cost({ billingDay: 1 }), '2026-12-02', '2026-12-31')).toEqual([]);
   });
 });
 
@@ -103,5 +85,7 @@ describe('format', () => {
     expect(formatDday(0)).toBe('D-DAY');
     expect(formatDday(3)).toBe('D-3');
     expect(daysBetween('2026-12-30', '2027-01-02')).toBe(3);
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2027-03-01', -1)).toBe('2027-02-28');
   });
 });

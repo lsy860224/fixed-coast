@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   UNASSIGNED,
   UNASSIGNED_LABEL,
-  canonicalPaymentMethod,
+  findMethodByName,
   groupByPaymentMethod,
-  listPaymentMethods,
+  guessMethodType,
   normalizePaymentMethod,
   paymentMethodKey,
+  sortMethodsByUsage,
 } from './paymentMethod';
-import type { FixedCost } from './types';
+import type { FixedCost, PaymentMethod } from './types';
 
 const base: FixedCost = {
   id: 'x',
@@ -22,72 +23,78 @@ const base: FixedCost = {
   updatedAt: '',
 };
 const cost = (over: Partial<FixedCost>): FixedCost => ({ ...base, ...over });
+const method = (id: string, name: string, over: Partial<PaymentMethod> = {}): PaymentMethod => ({
+  id,
+  name,
+  type: 'other',
+  createdAt: '',
+  updatedAt: '',
+  ...over,
+});
 const TODAY = '2026-12-04';
 
+const shinhan = method('s', '신한카드', {
+  type: 'credit',
+  settlement: { paymentDay: 14, periodStart: { monthOffset: -1, day: 1 }, periodEnd: { monthOffset: -1, day: 31 } },
+});
+const kb = method('k', '국민 자동이체', { type: 'account' });
+const hyundai = method('h', '현대카드', { type: 'credit' });
+const unused = method('u', '안 쓰는 카드', { type: 'credit' });
+const methods = [shinhan, kb, hyundai, unused];
+
 const costs = [
-  cost({ id: 'ott', amount: 17_000, paymentMethod: '신한카드' }),
-  cost({ id: 'yt', amount: 14_900, paymentMethod: '신한 카드' }),
-  cost({ id: 'rent', amount: 650_000, paymentMethod: '국민 자동이체' }),
-  cost({ id: 'car', amount: 1_200_000, cycle: 'yearly', billingMonth: 3, paymentMethod: '신한카드' }),
-  cost({ id: 'fee', amount: 180_000 }),
-  cost({ id: 'off', amount: 9_900, paymentMethod: '현대카드', active: false }),
+  cost({ id: 'ott', amount: 17_000, billingDay: 7, paymentMethodId: 's' }),
+  cost({ id: 'yt', amount: 14_900, billingDay: 2, paymentMethodId: 's' }),
+  cost({ id: 'rent', amount: 650_000, billingDay: 25, paymentMethodId: 'k' }),
+  cost({ id: 'car', amount: 1_200_000, cycle: 'yearly', billingMonth: 3, paymentMethodId: 's' }),
+  cost({ id: 'fee', amount: 180_000, billingDay: 10 }),
+  cost({ id: 'off', amount: 9_900, paymentMethodId: 'h', active: false }),
 ];
 
-describe('normalize / key', () => {
-  it('trims and collapses whitespace', () => {
+describe('names', () => {
+  it('normalizes and compares names ignoring spaces and case', () => {
     expect(normalizePaymentMethod('  국민   자동이체 ')).toBe('국민 자동이체');
     expect(normalizePaymentMethod('   ')).toBeUndefined();
-    expect(normalizePaymentMethod(undefined)).toBeUndefined();
-  });
-
-  it('ignores spaces and case in keys', () => {
-    expect(paymentMethodKey('신한 카드')).toBe(paymentMethodKey('신한카드'));
     expect(paymentMethodKey('Toss Bank')).toBe(paymentMethodKey('tossbank'));
-    expect(paymentMethodKey(undefined)).toBe(UNASSIGNED);
+    expect(findMethodByName(methods, ' 신한  카드')?.id).toBe('s');
+    expect(findMethodByName(methods, '우리카드')).toBeUndefined();
+    expect(findMethodByName(methods, '')).toBeUndefined();
+  });
+
+  it('guesses the type from the name', () => {
+    expect(guessMethodType('신한카드')).toBe('credit');
+    expect(guessMethodType('국민 체크카드')).toBe('debit');
+    expect(guessMethodType('국민 자동이체')).toBe('account');
+    expect(guessMethodType('현금')).toBe('other');
   });
 });
 
-describe('listPaymentMethods', () => {
-  it('lists distinct methods by usage with the most common spelling', () => {
-    expect(listPaymentMethods(costs)).toEqual(['신한카드', '국민 자동이체', '현대카드']);
-  });
-});
-
-describe('canonicalPaymentMethod', () => {
-  const known = ['신한카드', '국민 자동이체'];
-  it('snaps to an existing spelling', () => {
-    expect(canonicalPaymentMethod(' 신한  카드 ', known)).toBe('신한카드');
-  });
-  it('keeps new methods normalized', () => {
-    expect(canonicalPaymentMethod('우리  체크카드', known)).toBe('우리 체크카드');
-    expect(canonicalPaymentMethod('  ', known)).toBeUndefined();
+describe('sortMethodsByUsage', () => {
+  it('orders by number of costs, then name', () => {
+    expect(sortMethodsByUsage(methods, costs).map((m) => m.id)).toEqual(['s', 'k', 'h', 'u']);
   });
 });
 
 describe('groupByPaymentMethod', () => {
-  const groups = groupByPaymentMethod(costs, TODAY);
+  const groups = groupByPaymentMethod(costs, methods, TODAY);
 
-  it('orders by monthly total, unassigned last', () => {
+  it('orders by monthly total, unassigned last, skips unused methods', () => {
     expect(groups.map((g) => g.label)).toEqual(['국민 자동이체', '신한카드', '현대카드', UNASSIGNED_LABEL]);
   });
 
-  it('merges spelling variants and totals active costs', () => {
-    const shinhan = groups.find((g) => g.label === '신한카드')!;
-    expect(shinhan.costs.map((c) => c.id)).toEqual(['ott', 'yt', 'car']);
-    expect(shinhan.monthlyEquivalent).toBe(131_900);
-    expect(shinhan.dueThisMonth).toBe(31_900);
-    expect(shinhan.activeCount).toBe(3);
+  it('totals monthly equivalent and this month withdrawals by card payment date', () => {
+    const s = groups.find((g) => g.key === 's')!;
+    expect(s.costs.map((c) => c.id)).toEqual(['ott', 'yt', 'car']);
+    expect(s.monthlyEquivalent).toBe(17_000 + 14_900 + 100_000);
+    // 12/14 출금 = 11월 이용분 (OTT 11/7, 유튜브 11/2)
+    expect(s.dueThisMonth).toBe(31_900);
+    expect(s.activeCount).toBe(3);
   });
 
-  it('keeps inactive-only groups with zero totals', () => {
-    const hyundai = groups.find((g) => g.label === '현대카드')!;
-    expect(hyundai).toMatchObject({ monthlyEquivalent: 0, dueThisMonth: 0, activeCount: 0 });
-    expect(hyundai.costs).toHaveLength(1);
-  });
-
-  it('collects costs without a method', () => {
+  it('keeps inactive-only groups with zero totals and collects unassigned costs', () => {
+    expect(groups.find((g) => g.key === 'h')).toMatchObject({ monthlyEquivalent: 0, dueThisMonth: 0, activeCount: 0 });
     const none = groups.at(-1)!;
     expect(none.key).toBe(UNASSIGNED);
-    expect(none.monthlyEquivalent).toBe(180_000);
+    expect(none.dueThisMonth).toBe(180_000);
   });
 });

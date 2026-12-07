@@ -1,4 +1,5 @@
-import { formatKrw, type Summary } from '../domain/calc';
+import { formatKrw } from '../domain/calc';
+import type { Summary } from '../domain/schedule';
 
 export function SummaryCard({ summary, month }: { summary: Summary; month: number }) {
   return (

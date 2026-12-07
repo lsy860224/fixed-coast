@@ -1,5 +1,5 @@
 import { Preferences } from '@capacitor/preferences';
-import type { FixedCost, FixedCostInput, StoredData } from '../domain/types';
+import type { FixedCost, FixedCostInput, PaymentMethod, PaymentMethodInput, StoredData } from '../domain/types';
 import { migrate } from './migrate';
 
 /**
@@ -8,15 +8,25 @@ import { migrate } from './migrate';
  */
 const KEY = 'fixed-coast/data';
 
+export const EMPTY_DATA: StoredData = { version: 2, costs: [], paymentMethods: [] };
+
 export async function loadData(): Promise<StoredData> {
   const { value } = await Preferences.get({ key: KEY });
-  if (!value) return { version: 1, costs: [] };
+  if (!value) return EMPTY_DATA;
   try {
-    return migrate(JSON.parse(value));
+    const raw: unknown = JSON.parse(value);
+    const data = migrate(raw);
+    const fromVersion = typeof raw === 'object' && raw !== null ? (raw as { version?: unknown }).version : undefined;
+    if (fromVersion !== data.version) {
+      // 스키마가 바뀌면 원본을 백업해 두고 새 형식으로 바로 저장한다 (마이그레이션이 매번 다시 돌지 않도록).
+      await Preferences.set({ key: `${KEY}/backup-v${String(fromVersion ?? 1)}`, value });
+      await saveData(data);
+    }
+    return data;
   } catch {
     // 파싱 실패 시 원본을 덮어쓰지 않도록 별도 키에 보관한다.
     await Preferences.set({ key: `${KEY}/corrupt-${Date.now()}`, value });
-    return { version: 1, costs: [] };
+    return EMPTY_DATA;
   }
 }
 
@@ -25,6 +35,11 @@ export async function saveData(data: StoredData): Promise<void> {
 }
 
 export function createCost(input: FixedCostInput): FixedCost {
+  const now = new Date().toISOString();
+  return { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
+}
+
+export function createMethod(input: PaymentMethodInput): PaymentMethod {
   const now = new Date().toISOString();
   return { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
 }

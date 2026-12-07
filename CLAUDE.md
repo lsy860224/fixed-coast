@@ -29,9 +29,15 @@ UI를 바꾸면 커밋 전에 스크린샷(커버 416×658, 메인 1088×822)을
   계산 로직을 바꾸면 `calc.test.ts`에 케이스를 추가한다.
 - `src/storage/` — 저장 형식은 `StoredData.version`으로 관리한다. 필드를 바꾸면 version을 올리고
   `migrate.ts`에 이전 버전 변환을 추가한다. **기존 사용자 데이터가 깨지면 안 된다** (앱 재설치 = 데이터 손실).
+  버전이 바뀌면 `loadData`가 원본을 `fixed-coast/data/backup-v<이전버전>` 키에 남긴 뒤 새 형식으로 저장한다. (현재 v2)
 - 금액은 원 단위 정수. 표시는 `formatKrw`.
-- 결제수단은 자유 입력 문자열이다. 묶을 때는 `paymentMethodKey`(공백·대소문자 무시)로 비교하고,
-  저장할 때 `canonicalPaymentMethod`로 기존 표기에 맞춘다 (`src/domain/paymentMethod.ts`).
+- 결제수단은 엔티티(`PaymentMethod`, 유형: 신용/체크/계좌이체/기타)이고 고정비는 `paymentMethodId`로 참조한다.
+  이름 비교는 `paymentMethodKey`(공백·대소문자 무시), 같은 이름 찾기는 `findMethodByName` (`src/domain/paymentMethod.ts`).
+- **날짜 의미**: 고정비의 결제일(`billingDay`) = 카드 **승인일**(이용 내역이 생기는 날).
+  신용카드는 `CardSettlement`(카드 결제일 + 이용기간)로 실제 **출금일**을 계산한다 (`src/domain/settlement.ts`).
+  - 이용기간은 결제월 기준 상대일(`RelativeDay`: 전전월/전월/당월 + 1–31일, 31 = 말일).
+  - 승인일이 어느 회차에도 안 들면(빈 날짜) 다음 회차로 넘긴다. 체크카드·계좌이체·미설정 카드는 승인일 = 출금일.
+- 요약의 "이번 달 출금/남은 출금"과 출금일정 화면은 **출금일 기준**(`src/domain/schedule.ts`), 월 환산 합계는 승인 기준.
 - 화면 설정(목록 정렬, 비중 탭)은 `usePreference`로 저장한다. 데이터 스키마(`StoredData`)와 별개.
 - 레이아웃 브레이크포인트는 600px 하나 (`styles/app.css`와 `hooks.ts`의 `WIDE_QUERY`를 함께 바꿀 것).
   접기/펴기 때 Activity가 재생성되지 않도록 매니페스트 `configChanges`가 설정돼 있다 → 상태는 유지되고 CSS만 바뀐다.

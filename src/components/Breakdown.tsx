@@ -1,6 +1,7 @@
-import { formatKrw, type IsoDate, type Summary } from '../domain/calc';
+import { formatKrw, type IsoDate } from '../domain/calc';
 import { groupByPaymentMethod } from '../domain/paymentMethod';
-import { CATEGORY_LABEL, type Category, type FixedCost } from '../domain/types';
+import type { Summary } from '../domain/schedule';
+import { CATEGORY_LABEL, type Category, type FixedCost, type PaymentMethod } from '../domain/types';
 
 export type BreakdownMode = 'category' | 'method';
 export const BREAKDOWN_MODES: readonly BreakdownMode[] = ['category', 'method'];
@@ -17,6 +18,7 @@ interface Bar {
 
 interface Props {
   costs: FixedCost[];
+  methods: PaymentMethod[];
   summary: Summary;
   today: IsoDate;
   month: number;
@@ -24,13 +26,13 @@ interface Props {
   onModeChange: (m: BreakdownMode) => void;
 }
 
-export function Breakdown({ costs, summary, today, month, mode, onModeChange }: Props) {
+export function Breakdown({ costs, methods, summary, today, month, mode, onModeChange }: Props) {
   const bars: Bar[] =
     mode === 'category'
       ? (Object.entries(summary.byCategory) as [Category, number][])
           .sort((a, b) => b[1] - a[1])
           .map(([cat, amount]) => ({ key: cat, label: CATEGORY_LABEL[cat], amount, tone: `cat-${cat}` }))
-      : groupByPaymentMethod(costs, today)
+      : groupByPaymentMethod(costs, methods, today)
           .filter((g) => g.activeCount > 0)
           .map((g) => ({
             key: g.key || 'unassigned',

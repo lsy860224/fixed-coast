@@ -1,6 +1,18 @@
-import { useState, type FormEvent } from 'react';
-import { canonicalPaymentMethod, paymentMethodKey } from '../domain/paymentMethod';
-import { CATEGORIES, CATEGORY_LABEL, CYCLE_LABEL, type Cycle, type FixedCost, type FixedCostInput } from '../domain/types';
+import { useMemo, useState, type FormEvent } from 'react';
+import { formatMonthDay, nextPaymentDate, type IsoDate } from '../domain/calc';
+import { findMethodByName, guessMethodType, normalizePaymentMethod } from '../domain/paymentMethod';
+import { cycleForCharge } from '../domain/settlement';
+import {
+  CATEGORIES,
+  CATEGORY_LABEL,
+  CYCLE_LABEL,
+  PAYMENT_METHOD_TYPE_LABEL,
+  type Cycle,
+  type FixedCost,
+  type FixedCostInput,
+  type PaymentMethod,
+  type PaymentMethodType,
+} from '../domain/types';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -9,26 +21,58 @@ const nf = new Intl.NumberFormat('ko-KR');
 
 interface Props {
   initial?: FixedCost;
-  /** 이미 쓰고 있는 결제수단 (많이 쓴 순) — 입력 칩으로 보여준다 */
-  paymentMethods: string[];
-  onSubmit: (input: FixedCostInput) => void;
+  /** 결제수단 목록 (많이 쓴 순) */
+  methods: PaymentMethod[];
+  today: IsoDate;
+  /** newMethodName: 목록에 없는 이름을 입력하면 저장 시 새 결제수단으로 만든다 */
+  onSubmit: (input: FixedCostInput, newMethodName?: string) => void;
   onCancel: () => void;
   onDelete?: () => void;
 }
 
-export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete }: Props) {
+const DAY_LABEL: Record<PaymentMethodType | 'none', string> = {
+  credit: '카드 승인일 (이용 내역이 생기는 날)',
+  debit: '카드 승인일',
+  account: '이체일',
+  other: '결제일',
+  none: '결제일',
+};
+
+const WEEKLY_LABEL: Record<PaymentMethodType | 'none', string> = {
+  credit: '승인',
+  debit: '승인',
+  account: '이체',
+  other: '결제',
+  none: '결제',
+};
+
+export function CostForm({ initial, methods, today, onSubmit, onCancel, onDelete }: Props) {
   const [name, setName] = useState(initial?.name ?? '');
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '');
   const [cycle, setCycle] = useState<Cycle>(initial?.cycle ?? 'monthly');
   const [billingDay, setBillingDay] = useState(initial?.billingDay ?? 1);
   const [billingMonth, setBillingMonth] = useState(initial?.billingMonth ?? new Date().getMonth() + 1);
   const [category, setCategory] = useState(initial?.category ?? 'subscription');
-  const [paymentMethod, setPaymentMethod] = useState(initial?.paymentMethod ?? '');
+  const [methodId, setMethodId] = useState(initial?.paymentMethodId);
+  const [newMethod, setNewMethod] = useState('');
   const [memo, setMemo] = useState(initial?.memo ?? '');
   const [active, setActive] = useState(initial?.active ?? true);
 
+  // 새 이름을 입력했는데 기존 결제수단과 같으면 그걸 고른 것으로 본다
+  const typedName = normalizePaymentMethod(newMethod);
+  const typedExisting = typedName ? findMethodByName(methods, typedName) : undefined;
+  const selected = typedName ? typedExisting : methods.find((m) => m.id === methodId);
+  const pendingNew = typedName && !typedExisting ? { name: typedName, type: guessMethodType(typedName) } : undefined;
+  const methodType: PaymentMethodType | 'none' = selected?.type ?? pendingNew?.type ?? 'none';
+
   const amountNum = Number(amount || 0);
   const valid = name.trim().length > 0 && amountNum > 0;
+
+  const settlementPreview = useMemo(() => {
+    if (!selected || selected.type !== 'credit' || !selected.settlement) return null;
+    const charge = nextPaymentDate({ cycle, billingDay, billingMonth }, today);
+    return { charge, cycle: cycleForCharge(selected.settlement, charge) };
+  }, [selected, cycle, billingDay, billingMonth, today]);
 
   const changeCycle = (next: Cycle) => {
     // 주간 ↔ 월/연 전환 시 결제일 범위(0–6 vs 1–31)가 달라 값을 맞춘다.
@@ -37,20 +81,28 @@ export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete
     setCycle(next);
   };
 
+  const pick = (id: string | undefined) => {
+    setMethodId(id);
+    setNewMethod('');
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    onSubmit({
-      name: name.trim(),
-      amount: amountNum,
-      cycle,
-      billingDay,
-      billingMonth: cycle === 'yearly' ? billingMonth : undefined,
-      category,
-      paymentMethod: canonicalPaymentMethod(paymentMethod, paymentMethods),
-      memo: memo.trim() || undefined,
-      active,
-    });
+    onSubmit(
+      {
+        name: name.trim(),
+        amount: amountNum,
+        cycle,
+        billingDay,
+        billingMonth: cycle === 'yearly' ? billingMonth : undefined,
+        category,
+        paymentMethodId: selected?.id,
+        memo: memo.trim() || undefined,
+        active,
+      },
+      pendingNew?.name,
+    );
   };
 
   return (
@@ -74,17 +126,39 @@ export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete
       </label>
 
       <fieldset className="field">
+        <legend>결제수단</legend>
+        <div className="chips" aria-label="결제수단 선택">
+          <button type="button" className={`chip small${!selected && !pendingNew ? ' on' : ''}`} aria-pressed={!selected && !pendingNew} onClick={() => pick(undefined)}>
+            없음
+          </button>
+          {methods.map((m) => {
+            const on = selected?.id === m.id;
+            return (
+              <button key={m.id} type="button" className={`chip small${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pick(m.id)}>
+                {m.name}
+              </button>
+            );
+          })}
+        </div>
+        <input
+          value={newMethod}
+          onChange={(e) => setNewMethod(e.target.value)}
+          placeholder="+ 새 결제수단 이름 (예: 우리카드)"
+          aria-label="새 결제수단 이름"
+        />
+        {pendingNew && (
+          <p className="muted hint">
+            저장하면 &lsquo;{pendingNew.name}&rsquo;({PAYMENT_METHOD_TYPE_LABEL[pendingNew.type]})이 추가돼요.
+            {pendingNew.type === 'credit' && ' 카드 결제일·이용기간은 결제수단 관리에서 설정하세요.'}
+          </p>
+        )}
+      </fieldset>
+
+      <fieldset className="field">
         <legend>주기</legend>
         <div className="segmented" role="radiogroup">
           {(Object.keys(CYCLE_LABEL) as Cycle[]).map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={cycle === c}
-              className={cycle === c ? 'on' : ''}
-              onClick={() => changeCycle(c)}
-            >
+            <button key={c} type="button" role="radio" aria-checked={cycle === c} className={cycle === c ? 'on' : ''} onClick={() => changeCycle(c)}>
               {CYCLE_LABEL[c]}
             </button>
           ))}
@@ -94,7 +168,7 @@ export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete
       <div className="field-row">
         {cycle === 'yearly' && (
           <label className="field">
-            <span>결제 월</span>
+            <span>월</span>
             <select value={billingMonth} onChange={(e) => setBillingMonth(Number(e.target.value))}>
               {MONTHS.map((m) => (
                 <option key={m} value={m}>
@@ -106,7 +180,7 @@ export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete
         )}
         {cycle === 'weekly' ? (
           <label className="field">
-            <span>결제 요일</span>
+            <span>{WEEKLY_LABEL[methodType]} 요일</span>
             <select value={billingDay} onChange={(e) => setBillingDay(Number(e.target.value))}>
               {WEEKDAYS.map((w, i) => (
                 <option key={w} value={i}>
@@ -117,7 +191,7 @@ export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete
           </label>
         ) : (
           <label className="field">
-            <span>결제일</span>
+            <span>{DAY_LABEL[methodType]}</span>
             <select value={billingDay} onChange={(e) => setBillingDay(Number(e.target.value))}>
               {DAYS.map((d) => (
                 <option key={d} value={d}>
@@ -129,51 +203,30 @@ export function CostForm({ initial, paymentMethods, onSubmit, onCancel, onDelete
         )}
       </div>
 
+      {settlementPreview && (
+        <p className="preview inline">
+          다음 승인 <b>{formatMonthDay(settlementPreview.charge)}</b> → <b>{formatMonthDay(settlementPreview.cycle.payDate, true)} 출금</b>
+          <span className="muted">
+            {' '}
+            (이용기간 {formatMonthDay(settlementPreview.cycle.start)}~{formatMonthDay(settlementPreview.cycle.end)})
+          </span>
+        </p>
+      )}
+      {selected?.type === 'credit' && !selected.settlement && (
+        <p className="hint warn">⚠ &lsquo;{selected.name}&rsquo;의 정산 일정이 없어 승인일에 출금된 것으로 계산해요. 결제수단 관리에서 설정하세요.</p>
+      )}
+
       <fieldset className="field">
         <legend>카테고리</legend>
         <div className="chips">
           {CATEGORIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={`chip${category === c ? ' on' : ''}`}
-              aria-pressed={category === c}
-              onClick={() => setCategory(c)}
-            >
+            <button key={c} type="button" className={`chip${category === c ? ' on' : ''}`} aria-pressed={category === c} onClick={() => setCategory(c)}>
               <span className={`dot cat-${c}`} aria-hidden />
               {CATEGORY_LABEL[c]}
             </button>
           ))}
         </div>
       </fieldset>
-
-      <div className="field">
-        <label htmlFor="payment-method">결제수단 (선택)</label>
-        <input
-          id="payment-method"
-          value={paymentMethod}
-          onChange={(e) => setPaymentMethod(e.target.value)}
-          placeholder="예: 신한카드, 국민 자동이체"
-        />
-        {paymentMethods.length > 0 && (
-          <div className="chips" aria-label="자주 쓰는 결제수단">
-            {paymentMethods.map((pm) => {
-              const on = paymentMethodKey(pm) === paymentMethodKey(paymentMethod);
-              return (
-                <button
-                  key={pm}
-                  type="button"
-                  className={`chip small${on ? ' on' : ''}`}
-                  aria-pressed={on}
-                  onClick={() => setPaymentMethod(on ? '' : pm)}
-                >
-                  {pm}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
 
       <label className="field">
         <span>메모 (선택)</span>

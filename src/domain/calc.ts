@@ -1,4 +1,4 @@
-import type { Category, FixedCost } from './types';
+import type { FixedCost } from './types';
 
 /** 'YYYY-MM-DD' 형식의 로컬 날짜. 시간대 문제를 피하려고 Date 객체 대신 문자열로 다룬다. */
 export type IsoDate = string;
@@ -23,7 +23,7 @@ export function daysInMonth(y: number, m: number): number {
 }
 
 /** 해당 월에 없는 날짜(예: 2월 31일)는 말일로 당긴다. */
-function clampDay(y: number, m: number, day: number): number {
+export function clampDay(y: number, m: number, day: number): number {
   return Math.min(day, daysInMonth(y, m));
 }
 
@@ -36,7 +36,17 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
   return Math.round((toUtcMs(to) - toUtcMs(from)) / 86_400_000);
 }
 
-function addMonths(y: number, m: number, delta: number): { y: number; m: number } {
+export function addDays(date: IsoDate, days: number): IsoDate {
+  const t = new Date(toUtcMs(date) + days * 86_400_000);
+  return toIsoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
+}
+
+/** 그 달의 1일과 말일 */
+export function monthRange(y: number, m: number): { start: IsoDate; end: IsoDate } {
+  return { start: toIsoDate(y, m, 1), end: toIsoDate(y, m, daysInMonth(y, m)) };
+}
+
+export function addMonths(y: number, m: number, delta: number): { y: number; m: number } {
   const idx = y * 12 + (m - 1) + delta;
   return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
 }
@@ -81,81 +91,22 @@ export function nextPaymentDate(
   }
 }
 
-/** 특정 연·월에 실제로 출금되는 횟수 (주간은 해당 요일 수, 연간은 결제 월이면 1). */
-export function occurrencesInMonth(
+/** from~to(포함) 사이의 모든 결제(승인)일 */
+export function chargesBetween(
   cost: Pick<FixedCost, 'cycle' | 'billingDay' | 'billingMonth'>,
-  y: number,
-  m: number,
-): number {
-  switch (cost.cycle) {
-    case 'monthly':
-      return 1;
-    case 'yearly':
-      return (cost.billingMonth ?? 1) === m ? 1 : 0;
-    case 'weekly': {
-      const firstWeekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
-      const firstHit = 1 + ((cost.billingDay - firstWeekday + 7) % 7);
-      return Math.floor((daysInMonth(y, m) - firstHit) / 7) + 1;
-    }
+  from: IsoDate,
+  to: IsoDate,
+): IsoDate[] {
+  const out: IsoDate[] = [];
+  let cursor = from;
+  // 주간 결제도 1년이면 53회라 상한 400이면 충분하다 (무한 루프 방지)
+  for (let i = 0; i < 400 && cursor <= to; i++) {
+    const next = nextPaymentDate(cost, cursor);
+    if (next > to) break;
+    out.push(next);
+    cursor = addDays(next, 1);
   }
-}
-
-export interface Summary {
-  /** 활성 항목의 월 환산 합계 */
-  monthlyEquivalent: number;
-  /** 월 환산 × 12 */
-  yearly: number;
-  /** today가 속한 달에 실제로 나가는 금액 */
-  dueThisMonth: number;
-  /** today 이후(포함) 이번 달에 아직 남은 출금액 */
-  remainingThisMonth: number;
-  byCategory: Partial<Record<Category, number>>;
-  activeCount: number;
-}
-
-export function summarize(costs: readonly FixedCost[], today: IsoDate): Summary {
-  const { y, m } = parseIso(today);
-  const active = costs.filter((c) => c.active);
-  const byCategory: Partial<Record<Category, number>> = {};
-  let monthly = 0;
-  let due = 0;
-  let remaining = 0;
-
-  for (const c of active) {
-    const eq = monthlyEquivalent(c);
-    monthly += eq;
-    byCategory[c.category] = (byCategory[c.category] ?? 0) + eq;
-    due += c.amount * occurrencesInMonth(c, y, m);
-    remaining += c.amount * remainingOccurrencesInMonth(c, today);
-  }
-
-  return {
-    monthlyEquivalent: Math.round(monthly),
-    yearly: Math.round(monthly * 12),
-    dueThisMonth: due,
-    remainingThisMonth: remaining,
-    byCategory,
-    activeCount: active.length,
-  };
-}
-
-/** today(포함)부터 그 달 말일까지 남은 출금 횟수 */
-export function remainingOccurrencesInMonth(
-  cost: Pick<FixedCost, 'cycle' | 'billingDay' | 'billingMonth'>,
-  today: IsoDate,
-): number {
-  const { y, m, d } = parseIso(today);
-  switch (cost.cycle) {
-    case 'monthly':
-      return clampDay(y, m, cost.billingDay) >= d ? 1 : 0;
-    case 'yearly':
-      return (cost.billingMonth ?? 1) === m && clampDay(y, m, cost.billingDay) >= d ? 1 : 0;
-    case 'weekly': {
-      const first = parseIso(nextPaymentDate(cost, today));
-      if (first.y !== y || first.m !== m) return 0;
-      return Math.floor((daysInMonth(y, m) - first.d) / 7) + 1;
-    }
-  }
+  return out;
 }
 
 const krw = new Intl.NumberFormat('ko-KR');
@@ -167,4 +118,13 @@ export function formatKrw(amount: number): string {
 export function formatDday(days: number): string {
   if (days === 0) return 'D-DAY';
   return days > 0 ? `D-${days}` : `D+${-days}`;
+}
+
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** '2026-12-14' → '12/14' 또는 '12/14 (월)' */
+export function formatMonthDay(date: IsoDate, withWeekday = false): string {
+  const { m, d } = parseIso(date);
+  if (!withWeekday) return `${m}/${d}`;
+  return `${m}/${d} (${WEEKDAY[new Date(toUtcMs(date)).getUTCDay()]})`;
 }

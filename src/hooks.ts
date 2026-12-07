@@ -2,44 +2,86 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { todayIso, type IsoDate } from './domain/calc';
-import type { FixedCost, FixedCostInput } from './domain/types';
-import { createCost, loadData, loadPref, savePref, saveData } from './storage/repository';
+import { findMethodByName, guessMethodType } from './domain/paymentMethod';
+import type { FixedCostInput, PaymentMethodInput, StoredData } from './domain/types';
+import { EMPTY_DATA, createCost, createMethod, loadData, loadPref, savePref, saveData } from './storage/repository';
 
-/** 고정비 목록 상태 + 기기 저장 동기화 */
-export function useCosts() {
-  const [costs, setCosts] = useState<FixedCost[]>([]);
+/** 고정비·결제수단 상태 + 기기 저장 동기화 */
+export function useAppData() {
+  const [data, setData] = useState<StoredData>(EMPTY_DATA);
   const [loaded, setLoaded] = useState(false);
+  const ref = useRef(data);
 
   useEffect(() => {
-    loadData().then((d) => {
-      setCosts(d.costs);
+    void loadData().then((d) => {
+      ref.current = d;
+      setData(d);
       setLoaded(true);
     });
   }, []);
 
-  const persist = useCallback((next: FixedCost[]) => {
-    setCosts(next);
-    void saveData({ version: 1, costs: next });
+  const commit = useCallback((fn: (d: StoredData) => StoredData) => {
+    const next = fn(ref.current);
+    ref.current = next;
+    setData(next);
+    void saveData(next);
   }, []);
 
-  const add = useCallback(
-    (input: FixedCostInput) => {
-      const created = createCost(input);
-      persist([...costs, created]);
-      return created;
-    },
-    [costs, persist],
+  /** 항목 저장. newMethodName이 있으면 같은 이름 결제수단을 쓰고, 없으면 새로 만든다. */
+  const saveCost = useCallback(
+    (id: string | null, input: FixedCostInput, newMethodName?: string) =>
+      commit((d) => {
+        let paymentMethods = d.paymentMethods;
+        let paymentMethodId = input.paymentMethodId;
+        if (newMethodName) {
+          const existing = findMethodByName(paymentMethods, newMethodName);
+          if (existing) {
+            paymentMethodId = existing.id;
+          } else {
+            const created = createMethod({ name: newMethodName, type: guessMethodType(newMethodName) });
+            paymentMethods = [...paymentMethods, created];
+            paymentMethodId = created.id;
+          }
+        }
+        const value = { ...input, paymentMethodId };
+        const now = new Date().toISOString();
+        const costs = id
+          ? d.costs.map((c) => (c.id === id ? { ...c, ...value, updatedAt: now } : c))
+          : [...d.costs, createCost(value)];
+        return { ...d, costs, paymentMethods };
+      }),
+    [commit],
   );
 
-  const update = useCallback(
-    (id: string, input: FixedCostInput) =>
-      persist(costs.map((c) => (c.id === id ? { ...c, ...input, updatedAt: new Date().toISOString() } : c))),
-    [costs, persist],
+  const removeCost = useCallback(
+    (id: string) => commit((d) => ({ ...d, costs: d.costs.filter((c) => c.id !== id) })),
+    [commit],
   );
 
-  const remove = useCallback((id: string) => persist(costs.filter((c) => c.id !== id)), [costs, persist]);
+  const saveMethod = useCallback(
+    (id: string | null, input: PaymentMethodInput) =>
+      commit((d) => {
+        const now = new Date().toISOString();
+        const paymentMethods = id
+          ? d.paymentMethods.map((m) => (m.id === id ? { ...m, ...input, updatedAt: now } : m))
+          : [...d.paymentMethods, createMethod(input)];
+        return { ...d, paymentMethods };
+      }),
+    [commit],
+  );
 
-  return { costs, loaded, add, update, remove };
+  /** 결제수단 삭제: 쓰던 항목은 '미지정'이 된다 */
+  const removeMethod = useCallback(
+    (id: string) =>
+      commit((d) => ({
+        ...d,
+        paymentMethods: d.paymentMethods.filter((m) => m.id !== id),
+        costs: d.costs.map((c) => (c.paymentMethodId === id ? { ...c, paymentMethodId: undefined } : c)),
+      })),
+    [commit],
+  );
+
+  return { costs: data.costs, methods: data.paymentMethods, loaded, saveCost, removeCost, saveMethod, removeMethod };
 }
 
 /** 앱을 다시 열었을 때 날짜가 바뀌었으면 D-day를 갱신한다. */
