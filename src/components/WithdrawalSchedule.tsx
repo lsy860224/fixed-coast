@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { addMonths, daysBetween, formatDday, formatKrw, formatMonthDay, monthRange, parseIso, type IsoDate } from '../domain/calc';
+import { HOLIDAY_DATA_UNTIL, nonBusinessReason } from '../domain/holidays';
 import { withdrawalSchedule, type WithdrawalEvent } from '../domain/schedule';
 import type { FixedCost, PaymentMethod } from '../domain/types';
 
@@ -33,6 +34,7 @@ export function WithdrawalSchedule({ costs, methods, today, selectedId, onSelect
   }
 
   const thisMonth = parseIso(today).m;
+  const lastYear = parseIso(months.at(-1)!.events.at(-1)!.date).y;
 
   return (
     <div className="cost-groups" aria-label="출금 일정">
@@ -49,6 +51,10 @@ export function WithdrawalSchedule({ costs, methods, today, selectedId, onSelect
           </ul>
         </section>
       ))}
+      <p className="muted hint center">
+        카드 대금·계좌이체는 주말·공휴일이면 다음 영업일 출금으로 계산해요.
+        {lastYear > HOLIDAY_DATA_UNTIL && ` ${HOLIDAY_DATA_UNTIL + 1}년부터는 음력 공휴일이 빠져 있어요.`}
+      </p>
     </div>
   );
 }
@@ -66,12 +72,15 @@ function EventCard({
 }) {
   const days = daysBetween(today, ev.date);
   const head = (
-    <span className="event-head">
-      <span className="event-date">
-        {formatMonthDay(ev.date, true)} <span className={`dday${days <= 3 ? ' soon' : ''}`}>{formatDday(days)}</span>
+    <>
+      <span className="event-head">
+        <span className="event-date">
+          {formatMonthDay(ev.date, true)} <span className={`dday${days <= 3 ? ' soon' : ''}`}>{formatDday(days)}</span>
+        </span>
+        <span className="cost-amount num">{formatKrw(ev.total)}</span>
       </span>
-      <span className="cost-amount num">{formatKrw(ev.total)}</span>
-    </span>
+      {ev.dueDate !== ev.date && <ShiftNote due={ev.dueDate} />}
+    </>
   );
 
   // 카드 대금: 이용기간 승인분을 펼쳐 보여준다
@@ -121,5 +130,14 @@ function EventCard({
         </span>
       </button>
     </li>
+  );
+}
+
+/** 예정일이 주말·공휴일이라 미뤄졌음을 알린다 */
+export function ShiftNote({ due }: { due: IsoDate }) {
+  return (
+    <span className="shift-note">
+      {formatMonthDay(due, true)} {nonBusinessReason(due)} → 다음 영업일
+    </span>
   );
 }

@@ -59,6 +59,8 @@ const VIEWPORTS = {
   await shoot('main-list', VIEWPORTS.main, { action: mode('결제일순') });
   await shoot('main-method', VIEWPORTS.main, { action: mode('결제수단별') });
   await shoot('main-schedule-dark', VIEWPORTS.main, { dark: true, action: mode('출금일정') });
+  // 자동이체 12/25(성탄절) → 다음 영업일 미리보기
+  await shoot('main-edit-rent', VIEWPORTS.main, { action: (p) => p.click('.cost-row >> text=월세') });
   await shoot('main-methods', VIEWPORTS.main, { action: (p) => p.click('.topbar >> text=결제수단') });
   await shoot('main-method-edit', VIEWPORTS.main, {
     action: async (p) => {

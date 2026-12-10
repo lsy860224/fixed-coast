@@ -36,6 +36,11 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
   return Math.round((toUtcMs(to) - toUtcMs(from)) / 86_400_000);
 }
 
+/** 0 = 일요일 … 6 = 토요일 */
+export function weekdayOf(date: IsoDate): number {
+  return new Date(toUtcMs(date)).getUTCDay();
+}
+
 export function addDays(date: IsoDate, days: number): IsoDate {
   const t = new Date(toUtcMs(date) + days * 86_400_000);
   return toIsoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
@@ -83,7 +88,7 @@ export function nextPaymentDate(
       return toIsoDate(t.y + 1, month, clampDay(t.y + 1, month, cost.billingDay));
     }
     case 'weekly': {
-      const weekday = new Date(toUtcMs(today)).getUTCDay();
+      const weekday = weekdayOf(today);
       const diff = (cost.billingDay - weekday + 7) % 7;
       const next = new Date(toUtcMs(today) + diff * 86_400_000);
       return toIsoDate(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
@@ -126,5 +131,5 @@ const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 export function formatMonthDay(date: IsoDate, withWeekday = false): string {
   const { m, d } = parseIso(date);
   if (!withWeekday) return `${m}/${d}`;
-  return `${m}/${d} (${WEEKDAY[new Date(toUtcMs(date)).getUTCDay()]})`;
+  return `${m}/${d} (${WEEKDAY[weekdayOf(date)]})`;
 }

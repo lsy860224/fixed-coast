@@ -1,4 +1,5 @@
 import { addDays, addMonths, clampDay, parseIso, toIsoDate, type IsoDate } from './calc';
+import { nextBusinessDay } from './holidays';
 import type { CardSettlement, PaymentMethod, RelativeDay } from './types';
 
 /** 정산 한 회차: payDate에 start~end 이용분이 출금된다 */
@@ -48,9 +49,28 @@ export function hasSettlement(method: PaymentMethod | undefined): method is Paym
   return method?.type === 'credit' && !!method.settlement;
 }
 
+/**
+ * 주말·공휴일이면 다음 영업일로 미뤄지는 출금인가.
+ * 카드 대금(정산 일정 있는 신용카드)과 계좌이체(자동이체)만 해당한다.
+ * 체크카드·기타·정산 미설정 카드는 승인 즉시 나가므로 주말에도 그날이다.
+ */
+export function shiftsToBusinessDay(method: PaymentMethod | undefined): boolean {
+  return hasSettlement(method) || method?.type === 'account';
+}
+
+/** 승인(결제)일 → 원래 출금 예정일 (휴일 조정 전: 카드 결제일 또는 승인일) */
+export function dueDate(charge: IsoDate, method: PaymentMethod | undefined): IsoDate {
+  return hasSettlement(method) ? cycleForCharge(method.settlement, charge).payDate : charge;
+}
+
+/** 예정일 → 실제 출금일 (해당 결제수단이면 주말·공휴일을 건너뛴다) */
+export function adjustForHoliday(due: IsoDate, method: PaymentMethod | undefined): IsoDate {
+  return shiftsToBusinessDay(method) ? nextBusinessDay(due) : due;
+}
+
 /** 승인(결제)일 → 실제 통장 출금일 */
 export function withdrawalDate(charge: IsoDate, method: PaymentMethod | undefined): IsoDate {
-  return hasSettlement(method) ? cycleForCharge(method.settlement, charge).payDate : charge;
+  return adjustForHoliday(dueDate(charge, method), method);
 }
 
 /** 이용기간 끝을 정하면 시작은 "이전 회차 끝 다음 날"이다. 끝이 말일이면 시작은 같은 달 1일. */

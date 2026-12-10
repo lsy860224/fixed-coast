@@ -1,5 +1,5 @@
 import { addMonths, chargesBetween, monthRange, monthlyEquivalent, parseIso, toIsoDate, type IsoDate } from './calc';
-import { cycleForCharge, hasSettlement, type SettlementCycle } from './settlement';
+import { adjustForHoliday, cycleForCharge, hasSettlement, type SettlementCycle } from './settlement';
 import type { Category, FixedCost, PaymentMethod } from './types';
 
 /** 고정비 1회 결제와 그 출금 정보 */
@@ -7,14 +7,16 @@ export interface Charge {
   cost: FixedCost;
   /** 결제(카드 승인)일 */
   chargeDate: IsoDate;
-  /** 실제 통장 출금일 */
+  /** 원래 출금 예정일 (카드 결제일 또는 승인일, 휴일 조정 전) */
+  dueDate: IsoDate;
+  /** 실제 통장 출금일 (주말·공휴일이면 다음 영업일) */
   withdrawalDate: IsoDate;
   method?: PaymentMethod;
   /** 정산 일정이 있는 신용카드일 때 해당 회차 */
   cycle?: SettlementCycle;
 }
 
-/** 이용기간은 결제일보다 최대 2~3개월 앞서므로 출금일 기준 조회 시 승인일은 넉넉히 4개월 전부터 본다 */
+/** 이용기간은 결제일보다 최대 2~3개월 앞서고 휴일 연기는 며칠뿐이므로, 출금일 기준 조회 시 승인일은 넉넉히 4개월 전부터 본다 */
 const LOOKBACK_MONTHS = 4;
 
 export function methodMap(methods: readonly PaymentMethod[]): Map<string, PaymentMethod> {
@@ -22,11 +24,9 @@ export function methodMap(methods: readonly PaymentMethod[]): Map<string, Paymen
 }
 
 export function toCharge(cost: FixedCost, chargeDate: IsoDate, method: PaymentMethod | undefined): Charge {
-  if (hasSettlement(method)) {
-    const cycle = cycleForCharge(method.settlement, chargeDate);
-    return { cost, chargeDate, withdrawalDate: cycle.payDate, method, cycle };
-  }
-  return { cost, chargeDate, withdrawalDate: chargeDate, method };
+  const cycle = hasSettlement(method) ? cycleForCharge(method.settlement, chargeDate) : undefined;
+  const due = cycle?.payDate ?? chargeDate;
+  return { cost, chargeDate, dueDate: due, withdrawalDate: adjustForHoliday(due, method), method, cycle };
 }
 
 /** 출금일이 from~to(포함)인 결제 목록 (활성 항목만), 출금일·승인일 순 */
@@ -57,7 +57,10 @@ export function chargesWithdrawnBetween(
 /** 출금 일정의 한 건: 신용카드는 회차별로 묶고, 나머지는 결제 1건이 출금 1건 */
 export interface WithdrawalEvent {
   key: string;
+  /** 실제 출금일 */
   date: IsoDate;
+  /** 원래 예정일. date와 다르면 주말·공휴일이라 미뤄진 것 */
+  dueDate: IsoDate;
   method?: PaymentMethod;
   /** 신용카드 회차 (이용기간) */
   cycle?: SettlementCycle;
@@ -73,10 +76,10 @@ export function withdrawalSchedule(
 ): WithdrawalEvent[] {
   const events = new Map<string, WithdrawalEvent>();
   for (const ch of chargesWithdrawnBetween(costs, methods, from, to)) {
-    const key = ch.cycle ? `card:${ch.method!.id}:${ch.withdrawalDate}` : `direct:${ch.cost.id}:${ch.chargeDate}`;
+    const key = ch.cycle ? `card:${ch.method!.id}:${ch.cycle.payDate}` : `direct:${ch.cost.id}:${ch.chargeDate}`;
     let ev = events.get(key);
     if (!ev) {
-      ev = { key, date: ch.withdrawalDate, method: ch.method, cycle: ch.cycle, charges: [], total: 0 };
+      ev = { key, date: ch.withdrawalDate, dueDate: ch.dueDate, method: ch.method, cycle: ch.cycle, charges: [], total: 0 };
       events.set(key, ev);
     }
     ev.charges.push(ch);

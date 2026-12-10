@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { formatMonthDay, nextPaymentDate, type IsoDate } from '../domain/calc';
 import { findMethodByName, guessMethodType, normalizePaymentMethod } from '../domain/paymentMethod';
-import { cycleForCharge } from '../domain/settlement';
+import { nonBusinessReason } from '../domain/holidays';
+import { cycleForCharge, hasSettlement, withdrawalDate } from '../domain/settlement';
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -68,10 +69,15 @@ export function CostForm({ initial, methods, today, onSubmit, onCancel, onDelete
   const amountNum = Number(amount || 0);
   const valid = name.trim().length > 0 && amountNum > 0;
 
-  const settlementPreview = useMemo(() => {
-    if (!selected || selected.type !== 'credit' || !selected.settlement) return null;
+  // 다음 결제가 실제로 언제 통장에서 나가는지 (카드 결제일·주말·공휴일 반영)
+  const withdrawalPreview = useMemo(() => {
+    if (!selected) return null;
     const charge = nextPaymentDate({ cycle, billingDay, billingMonth }, today);
-    return { charge, cycle: cycleForCharge(selected.settlement, charge) };
+    const settlement = hasSettlement(selected) ? cycleForCharge(selected.settlement, charge) : undefined;
+    const due = settlement?.payDate ?? charge;
+    const actual = withdrawalDate(charge, selected);
+    if (!settlement && actual === charge) return null;
+    return { charge, settlement, due, actual };
   }, [selected, cycle, billingDay, billingMonth, today]);
 
   const changeCycle = (next: Cycle) => {
@@ -203,13 +209,22 @@ export function CostForm({ initial, methods, today, onSubmit, onCancel, onDelete
         )}
       </div>
 
-      {settlementPreview && (
+      {withdrawalPreview && (
         <p className="preview inline">
-          다음 승인 <b>{formatMonthDay(settlementPreview.charge)}</b> → <b>{formatMonthDay(settlementPreview.cycle.payDate, true)} 출금</b>
-          <span className="muted">
-            {' '}
-            (이용기간 {formatMonthDay(settlementPreview.cycle.start)}~{formatMonthDay(settlementPreview.cycle.end)})
-          </span>
+          다음 {WEEKLY_LABEL[methodType]} <b>{formatMonthDay(withdrawalPreview.charge)}</b> →{' '}
+          <b>{formatMonthDay(withdrawalPreview.actual, true)} 출금</b>
+          {withdrawalPreview.settlement && (
+            <span className="muted">
+              {' '}
+              (이용기간 {formatMonthDay(withdrawalPreview.settlement.start)}~{formatMonthDay(withdrawalPreview.settlement.end)})
+            </span>
+          )}
+          {withdrawalPreview.due !== withdrawalPreview.actual && (
+            <span className="muted">
+              {' '}
+              · {formatMonthDay(withdrawalPreview.due, true)} {nonBusinessReason(withdrawalPreview.due)} → 다음 영업일
+            </span>
+          )}
         </p>
       )}
       {selected?.type === 'credit' && !selected.settlement && (

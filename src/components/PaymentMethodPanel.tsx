@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { addMonths, formatMonthDay, parseIso, type IsoDate } from '../domain/calc';
+import { nextBusinessDay, nonBusinessReason } from '../domain/holidays';
 import { usageCount } from '../domain/paymentMethod';
 import {
   DEFAULT_SETTLEMENT,
@@ -26,8 +27,16 @@ const dayLabel = (d: number) => (d >= 31 ? '말일' : `${d}일`);
 
 /** 결제수단 한 줄 설명 */
 export function methodSummary(m: PaymentMethod): string {
-  if (m.type === 'credit') return m.settlement ? describeSettlement(m.settlement) : '정산 일정 미설정 · 승인일 기준으로 계산 중';
-  return m.type === 'other' ? '결제일에 바로 나간 것으로 계산' : '승인·이체일에 바로 출금';
+  switch (m.type) {
+    case 'credit':
+      return m.settlement ? describeSettlement(m.settlement) : '정산 일정 미설정 · 승인일 기준으로 계산 중';
+    case 'account':
+      return '이체일 출금 · 주말·공휴일이면 다음 영업일';
+    case 'debit':
+      return '승인일에 바로 출금';
+    case 'other':
+      return '결제일에 바로 나간 것으로 계산';
+  }
 }
 
 interface ListProps {
@@ -49,7 +58,7 @@ export function PaymentMethodList({ methods, costs, onSelect, onAdd, onClose }: 
         </button>
       </div>
       <p className="muted hint">
-        신용카드는 <b>카드 결제일</b>과 <b>이용기간</b>을 넣으면 실제 통장 출금일로 계산해요.
+        신용카드는 <b>카드 결제일</b>과 <b>이용기간</b>을 넣으면 실제 통장 출금일로 계산해요. 카드 대금·계좌이체는 주말·공휴일이면 다음 영업일로 잡아요.
       </p>
 
       {methods.length === 0 ? (
@@ -183,21 +192,33 @@ export function PaymentMethodForm({ initial, usage, today, onSubmit, onCancel, o
           <div className="preview">
             <p className="preview-title">정산 일정 미리보기</p>
             <ul>
-              {preview.map((c) => (
-                <li key={c.payDate}>
-                  <b>{formatMonthDay(c.payDate, true)} 출금</b>
-                  <span className="muted">
-                    {' '}
-                    ← {formatMonthDay(c.start)} ~ {formatMonthDay(c.end)} 승인분
-                  </span>
-                </li>
-              ))}
+              {preview.map((c) => {
+                const actual = nextBusinessDay(c.payDate);
+                return (
+                  <li key={c.payDate}>
+                    <b>{formatMonthDay(actual, true)} 출금</b>
+                    <span className="muted">
+                      {' '}
+                      ← {formatMonthDay(c.start)} ~ {formatMonthDay(c.end)} 승인분
+                    </span>
+                    {actual !== c.payDate && (
+                      <span className="shift-note">
+                        {formatMonthDay(c.payDate, true)} {nonBusinessReason(c.payDate)} → 다음 영업일
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </>
       ) : (
         <p className="muted hint">
-          {type === 'other' ? '항목의 결제일에 바로 나간 것으로 계산해요.' : '항목의 승인·이체일에 통장에서 바로 출금된 것으로 계산해요.'}
+          {type === 'account'
+            ? '항목의 이체일에 출금돼요. 이체일이 주말·공휴일이면 다음 영업일로 계산해요.'
+            : type === 'debit'
+              ? '항목의 승인일에 통장에서 바로 출금돼요 (주말·공휴일도 그날).'
+              : '항목의 결제일에 바로 나간 것으로 계산해요.'}
         </p>
       )}
 

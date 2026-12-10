@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cycleForCharge,
   describeSettlement,
+  dueDate,
   resolveRelativeDay,
   suggestPeriodStart,
   validateSettlement,
@@ -68,6 +69,22 @@ describe('withdrawalDate', () => {
     expect(withdrawalDate('2026-12-07', card(undefined))).toBe('2026-12-07');
     expect(withdrawalDate('2026-12-07', card(D14, 'debit'))).toBe('2026-12-07');
     expect(withdrawalDate('2026-12-07', undefined)).toBe('2026-12-07');
+  });
+
+  it('moves card bills and bank transfers to the next business day', () => {
+    // 11/20 승인 → 12/25(금, 성탄절) 결제일 → 12/28(월) 출금
+    expect(dueDate('2026-11-20', card(D25))).toBe('2026-12-25');
+    expect(withdrawalDate('2026-11-20', card(D25))).toBe('2026-12-28');
+    // 계좌이체도 휴일이면 다음 영업일
+    expect(withdrawalDate('2026-12-25', card(undefined, 'account'))).toBe('2026-12-28');
+    expect(withdrawalDate('2027-01-31', card(undefined, 'account'))).toBe('2027-02-01');
+  });
+
+  it('keeps instant payments on the charge date even on holidays', () => {
+    expect(withdrawalDate('2026-12-25', card(undefined, 'debit'))).toBe('2026-12-25');
+    expect(withdrawalDate('2026-12-25', card(undefined, 'other'))).toBe('2026-12-25');
+    // 정산 미설정 신용카드는 승인일 그대로
+    expect(withdrawalDate('2026-12-26', card(undefined))).toBe('2026-12-26');
   });
 });
 
