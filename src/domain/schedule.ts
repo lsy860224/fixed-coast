@@ -1,6 +1,6 @@
 import { addMonths, chargesBetween, monthRange, monthlyEquivalent, parseIso, toIsoDate, type IsoDate } from './calc';
 import { adjustForHoliday, cycleForCharge, hasSettlement, type SettlementCycle } from './settlement';
-import type { Category, FixedCost, PaymentMethod } from './types';
+import { SAVING_CATEGORY, type Category, type FixedCost, type PaymentMethod } from './types';
 
 /** 고정비 1회 결제와 그 출금 정보 */
 export interface Charge {
@@ -89,14 +89,17 @@ export function withdrawalSchedule(
 }
 
 export interface Summary {
-  /** 활성 항목의 월 환산 합계 */
+  /** 활성 항목의 월 환산 합계 ('저축' 분류 제외) */
   monthlyEquivalent: number;
+  /** '저축' 분류 항목의 월 환산 합계 */
+  savingMonthly: number;
   /** 월 환산 × 12 */
   yearly: number;
-  /** today가 속한 달에 통장에서 실제로 나가는 금액 (신용카드는 카드 결제일 기준) */
+  /** today가 속한 달에 통장에서 실제로 나가는 금액 (신용카드는 카드 결제일 기준, 저축 이체 포함) */
   dueThisMonth: number;
   /** today(포함)부터 이번 달 말까지 남은 출금액 */
   remainingThisMonth: number;
+  /** 카테고리별 월 환산 ('저축' 제외) */
   byCategory: Partial<Record<Category, number>>;
   activeCount: number;
 }
@@ -107,8 +110,13 @@ export function summarize(costs: readonly FixedCost[], methods: readonly Payment
   const active = costs.filter((c) => c.active);
   const byCategory: Partial<Record<Category, number>> = {};
   let monthly = 0;
+  let saving = 0;
   for (const c of active) {
     const eq = monthlyEquivalent(c);
+    if (c.category === SAVING_CATEGORY) {
+      saving += eq;
+      continue;
+    }
     monthly += eq;
     byCategory[c.category] = (byCategory[c.category] ?? 0) + eq;
   }
@@ -122,6 +130,7 @@ export function summarize(costs: readonly FixedCost[], methods: readonly Payment
 
   return {
     monthlyEquivalent: Math.round(monthly),
+    savingMonthly: Math.round(saving),
     yearly: Math.round(monthly * 12),
     dueThisMonth: due,
     remainingThisMonth: remaining,

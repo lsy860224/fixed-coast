@@ -1,3 +1,5 @@
+import type { IsoDate } from './calc';
+
 /** 결제 주기 */
 export type Cycle = 'monthly' | 'yearly' | 'weekly';
 
@@ -10,6 +12,7 @@ export const CATEGORIES = [
   'loan',
   'transport',
   'etc',
+  'saving',
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -22,7 +25,11 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   loan: '대출·이자',
   transport: '교통·차량',
   etc: '기타',
+  saving: '저축',
 };
+
+/** 저축 분류: 고정비 합계(월 환산)에서 빼고 '남는 돈' 계산에서 따로 뺀다. 출금일정에는 그대로 나온다. */
+export const SAVING_CATEGORY: Category = 'saving';
 
 export const CYCLE_LABEL: Record<Cycle, string> = {
   monthly: '매월',
@@ -103,9 +110,82 @@ export interface FixedCost {
 
 export type FixedCostInput = Omit<FixedCost, 'id' | 'createdAt' | 'updatedAt'>;
 
+/** 수입일이 주말·공휴일일 때: 전 영업일에 / 다음 영업일에 / 그날 그대로 */
+export const HOLIDAY_RULES = ['before', 'after', 'none'] as const;
+export type HolidayRule = (typeof HOLIDAY_RULES)[number];
+
+export const HOLIDAY_RULE_LABEL: Record<HolidayRule, string> = {
+  before: '전 영업일',
+  after: '다음 영업일',
+  none: '그날 그대로',
+};
+
+/** 매월 들어오는 수입 (급여, 배우자 급여, 부업 등) */
+export interface Income {
+  id: string;
+  name: string;
+  /** 원, 정수 */
+  amount: number;
+  /** 1–31, 31 = 말일 */
+  day: number;
+  holidayRule: HolidayRule;
+  /** 주기(급여일 ~ 다음 급여일 전날)의 기준이 되는 수입. 하나만 */
+  primary: boolean;
+  active: boolean;
+  memo?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type IncomeInput = Omit<Income, 'id' | 'createdAt' | 'updatedAt'>;
+
+/** 그 주기에만 들어오는 일회성 수입 (상여, 부업 정산) */
+export interface ExtraIncome {
+  id: string;
+  date: IsoDate;
+  amount: number;
+  memo?: string;
+  createdAt: string;
+}
+
+/** 변동 지출. 분류 없이 금액만 */
+export interface SpendEntry {
+  id: string;
+  /** 쓴 날 (카드 승인일) */
+  date: IsoDate;
+  /** 원, 정수. 음수 = 환불 */
+  amount: number;
+  paymentMethodId?: string;
+  /** 주 한도 대신 완충 예산에서 쓰기 (경조사·병원비 같은 큰 일회성 지출) */
+  fromBuffer?: boolean;
+  memo?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SpendInput = Omit<SpendEntry, 'id' | 'createdAt' | 'updatedAt'>;
+
+/** '남는 돈' 설정. StoredData.budget이 없으면 기능이 꺼진 상태 */
+export interface BudgetSettings {
+  /** income: 주 수입일 ~ 다음 수입일 전날, calendar: 달력 월 */
+  period: 'income' | 'calendar';
+  /** 0 일요일, 1 월요일 */
+  weekStartsOn: 0 | 1;
+  /** 0–20 */
+  bufferPercent: number;
+  /** 남은 돈: save = '아낀 돈'으로 따로 모으기, carry = 다음 주 한도에 더하기 */
+  surplus: 'save' | 'carry';
+  /** 이 날 이전 지출·주는 계산하지 않는다 */
+  startedOn: IsoDate;
+}
+
 /** 저장소 스키마. 구조가 바뀌면 version을 올리고 storage/migrate.ts에 마이그레이션을 추가한다. */
 export interface StoredData {
-  version: 2;
+  version: 3;
   costs: FixedCost[];
   paymentMethods: PaymentMethod[];
+  incomes: Income[];
+  extraIncomes: ExtraIncome[];
+  spends: SpendEntry[];
+  budget?: BudgetSettings;
 }

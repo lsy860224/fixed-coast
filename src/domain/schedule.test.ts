@@ -44,6 +44,19 @@ const costs = [
 ];
 
 describe('summarize', () => {
+  it('keeps saving out of the fixed-cost total but in this month’s withdrawals', () => {
+    const s = summarize(
+      [cost({ id: 'r', amount: 100_000, billingDay: 10 }), cost({ id: 's', amount: 500_000, billingDay: 26, category: 'saving' })],
+      [],
+      TODAY,
+    );
+    expect(s.monthlyEquivalent).toBe(100_000);
+    expect(s.savingMonthly).toBe(500_000);
+    expect(s.byCategory).toEqual({ etc: 100_000 });
+    expect(s.dueThisMonth).toBe(600_000);
+  });
+
+
   it('without card settlements, withdrawals equal charge dates', () => {
     const s = summarize(
       [

@@ -8,7 +8,7 @@ import { migrate } from './migrate';
  */
 const KEY = 'fixed-coast/data';
 
-export const EMPTY_DATA: StoredData = { version: 2, costs: [], paymentMethods: [] };
+export const EMPTY_DATA: StoredData = { version: 3, costs: [], paymentMethods: [], incomes: [], extraIncomes: [], spends: [] };
 
 export async function loadData(): Promise<StoredData> {
   const { value } = await Preferences.get({ key: KEY });

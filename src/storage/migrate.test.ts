@@ -2,12 +2,58 @@ import { describe, expect, it } from 'vitest';
 import { migrate, sanitizeCost, sanitizeMethod } from './migrate';
 
 describe('migrate', () => {
-  it('returns empty v2 data for garbage', () => {
-    expect(migrate(null)).toEqual({ version: 2, costs: [], paymentMethods: [] });
-    expect(migrate({ version: 2, costs: 'nope' })).toEqual({ version: 2, costs: [], paymentMethods: [] });
+  const EMPTY_V3 = { version: 3, costs: [], paymentMethods: [], incomes: [], extraIncomes: [], spends: [] };
+
+  it('returns empty v3 data for garbage', () => {
+    expect(migrate(null)).toEqual(EMPTY_V3);
+    expect(migrate({ version: 2, costs: 'nope' })).toEqual(EMPTY_V3);
   });
 
-  it('v1 → v2: turns free-text payment methods into entities', () => {
+  it('v2 → v3: keeps costs and methods, starts with no income, spending or budget', () => {
+    const v2 = {
+      version: 2,
+      paymentMethods: [{ id: 'm1', name: 'A카드', type: 'credit', createdAt: 'x', updatedAt: 'x' }],
+      costs: [{ id: 'a', name: 'OTT', amount: 1000, cycle: 'monthly', billingDay: 1, category: 'subscription', paymentMethodId: 'm1', active: true, createdAt: 'x', updatedAt: 'x' }],
+    };
+    const data = migrate(v2);
+    expect(data).toEqual({ ...EMPTY_V3, costs: [{ ...v2.costs[0], memo: undefined, billingMonth: undefined }], paymentMethods: [{ ...v2.paymentMethods[0], settlement: undefined, memo: undefined }] });
+    expect(data.budget).toBeUndefined();
+  });
+
+  it('v3: sanitizes incomes, spending and budget settings', () => {
+    const data = migrate({
+      version: 3,
+      paymentMethods: [{ id: 'm1', name: 'A카드', type: 'credit' }],
+      costs: [{ id: 'sv', name: '적금', amount: 500000, cycle: 'monthly', billingDay: 26, category: 'saving' }],
+      incomes: [
+        { id: 'i1', name: '급여', amount: 3500000, day: 25, holidayRule: 'before', primary: false },
+        { id: 'i2', name: '부업', amount: 300000, day: 10, holidayRule: 'weird', primary: false },
+        { id: 'bad', amount: -1, day: 40 },
+      ],
+      extraIncomes: [{ id: 'x', date: '2027-01-10', amount: 100000 }, { id: 'y', date: 'soon', amount: 1 }],
+      spends: [
+        { id: 's1', date: '2026-12-24', amount: 12000, paymentMethodId: 'm1' },
+        { id: 's2', date: '2026-12-25', amount: -3000, paymentMethodId: 'gone', fromBuffer: true },
+        { id: 's3', date: '2026/12/25', amount: 1 },
+        { id: 's4', date: '2026-12-25', amount: 1.5 },
+      ],
+      budget: { period: 'calendar', weekStartsOn: 0, bufferPercent: 50, surplus: 'carry', startedOn: '2026-12-18' },
+    });
+    expect(data.costs[0]!.category).toBe('saving');
+    expect(data.incomes.map((i) => [i.id, i.primary, i.holidayRule])).toEqual([
+      ['i1', true, 'before'],
+      ['i2', false, 'before'],
+    ]);
+    expect(data.extraIncomes.map((e) => e.id)).toEqual(['x']);
+    expect(data.spends.map((s) => [s.id, s.amount, s.paymentMethodId, s.fromBuffer])).toEqual([
+      ['s1', 12000, 'm1', undefined],
+      ['s2', -3000, undefined, true],
+    ]);
+    expect(data.budget).toEqual({ period: 'calendar', weekStartsOn: 0, bufferPercent: 5, surplus: 'carry', startedOn: '2026-12-18' });
+    expect(migrate({ version: 3, budget: { period: 'income' } }).budget).toBeUndefined();
+  });
+
+  it('v1 → v3: turns free-text payment methods into entities', () => {
     const data = migrate({
       version: 1,
       costs: [
@@ -18,7 +64,7 @@ describe('migrate', () => {
         { id: 'e', name: '금액없음', cycle: 'monthly', billingDay: 1, paymentMethod: '현대카드' },
       ],
     });
-    expect(data.version).toBe(2);
+    expect(data.version).toBe(3);
     expect(data.paymentMethods.map((m) => [m.name, m.type, m.settlement])).toEqual([
       ['신한카드', 'credit', undefined],
       ['국민 자동이체', 'account', undefined],

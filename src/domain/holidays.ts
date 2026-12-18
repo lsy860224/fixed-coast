@@ -126,3 +126,10 @@ export function nonBusinessReason(d: IsoDate): string | undefined {
   const w = weekdayOf(d);
   return w === 0 ? '일요일' : w === 6 ? '토요일' : undefined;
 }
+
+/** d가 영업일이면 d, 아니면 전 영업일 (급여가 휴일이면 앞당겨 지급되는 경우) */
+export function prevBusinessDay(d: IsoDate): IsoDate {
+  let cur = d;
+  for (let i = 0; i < 15 && !isBusinessDay(cur); i++) cur = addDays(cur, -1);
+  return cur;
+}
