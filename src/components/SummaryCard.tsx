@@ -24,6 +24,7 @@ export function SummaryCard({ summary, month }: { summary: Summary; month: numbe
           <dd>{summary.activeCount}개</dd>
         </div>
       </dl>
+      {summary.savingMonthly > 0 && <p className="summary-note">저축 월 {formatKrw(summary.savingMonthly)}은 따로 빼서 보여요</p>}
     </section>
   );
 }
